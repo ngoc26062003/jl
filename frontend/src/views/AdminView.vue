@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import axios from 'axios'
 import {
   fetchAdminDashboard,
@@ -18,9 +18,26 @@ const loading = ref(true)
 const busySlot = ref('')
 const selectedSlot = ref<ImageSlot | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
+const pendingFiles = ref<Record<string, File>>({})
+const pendingPreviews = ref<Record<string, string>>({})
 const failedPreviews = ref(new Set<string>())
 const error = ref('')
 const message = ref('')
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+const defaultSlideImages: Record<string, string> = {
+  'home-hero': '/slideshow/IMG_6630.webp',
+  'home-slide-2': '/slideshow/IMG_6671.webp',
+  'home-slide-3': '/slideshow/IMG_6678.webp',
+  'home-slide-4': '/slideshow/IMG_6980.webp',
+  'home-slide-5': '/slideshow/IMG_7180.webp',
+  'home-slide-6': '/slideshow/IMG_7198.webp',
+}
+const defaultSlidesToImport = computed(() =>
+  images.value.filter(
+    (slot) => defaultSlideImages[slot.slot] && !slot.updated_at && !pendingFiles.value[slot.slot],
+  ),
+)
+const pendingCount = computed(() => Object.keys(pendingFiles.value).length)
 
 function getError(errorValue: unknown): string {
   if (axios.isAxiosError(errorValue) && typeof errorValue.response?.data?.detail === 'string') {
@@ -62,11 +79,32 @@ function chooseImage(slot: ImageSlot) {
   fileInput.value?.click()
 }
 
+function previewFor(slot: ImageSlot): string {
+  return pendingPreviews.value[slot.slot]
+    ?? (slot.updated_at ? resolveMediaUrl(slot.url) : defaultSlideImages[slot.slot] ?? '')
+}
+
+function discardPendingImage(slot: string) {
+  const preview = pendingPreviews.value[slot]
+  if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview)
+  const remainingFiles = { ...pendingFiles.value }
+  const remainingPreviews = { ...pendingPreviews.value }
+  delete remainingFiles[slot]
+  delete remainingPreviews[slot]
+  pendingFiles.value = remainingFiles
+  pendingPreviews.value = remainingPreviews
+}
+
+function updateSavedImage(updated: ImageSlot) {
+  images.value = images.value.map((image) => image.slot === updated.slot ? updated : image)
+  failedPreviews.value = new Set([...failedPreviews.value].filter((slot) => slot !== updated.slot))
+}
+
 function previewFailed(slot: string) {
   failedPreviews.value = new Set(failedPreviews.value).add(slot)
 }
 
-async function uploadImage(event: Event) {
+function stageImage(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
@@ -77,26 +115,77 @@ async function uploadImage(event: Event) {
     error.value = 'Chỉ chọn ảnh JPEG, PNG hoặc WebP.'
     return
   }
-  if (file.size > 5 * 1024 * 1024) {
-    error.value = 'Ảnh tải lên tối đa 5 MB.'
+  if (file.size > MAX_UPLOAD_BYTES) {
+    error.value = 'Ảnh tải lên tối đa 20 MB.'
     return
   }
-  busySlot.value = slot.slot
+  discardPendingImage(slot.slot)
+  pendingFiles.value = { ...pendingFiles.value, [slot.slot]: file }
+  pendingPreviews.value = {
+    ...pendingPreviews.value,
+    [slot.slot]: URL.createObjectURL(file),
+  }
+  failedPreviews.value = new Set([...failedPreviews.value].filter((failed) => failed !== slot.slot))
   error.value = ''
   message.value = ''
+}
+
+async function saveStagedImages() {
+  const changes = Object.entries(pendingFiles.value)
+  if (!changes.length) return
+
+  error.value = ''
+  message.value = ''
+  let savedCount = 0
   try {
-    const updated = await replaceImage(slot.slot, file)
-    images.value = images.value.map((image) => image.slot === slot.slot ? updated : image)
-    failedPreviews.value.delete(slot.slot)
-    message.value = `Đã thay ảnh: ${slot.label}.`
+    for (const [slotName, file] of changes) {
+      const slot = images.value.find((image) => image.slot === slotName)
+      if (!slot) throw new Error(`Không tìm thấy vị trí ảnh ${slotName}.`)
+      busySlot.value = slotName
+      const updated = await replaceImage(slotName, file)
+      updateSavedImage(updated)
+      discardPendingImage(slotName)
+      savedCount += 1
+    }
+    message.value = `Đã nén và lưu ${savedCount} ảnh vào database. Ảnh trên trang chủ đã được cập nhật.`
   } catch (reason) {
-    error.value = getError(reason)
+    error.value = `${savedCount ? `Đã lưu ${savedCount} ảnh. ` : ''}Không lưu được ảnh: ${getError(reason)}`
+  } finally {
+    busySlot.value = ''
+  }
+}
+
+async function saveDefaultSlides() {
+  const slots = defaultSlidesToImport.value
+  if (!slots.length) return
+
+  error.value = ''
+  message.value = ''
+  let savedCount = 0
+  try {
+    for (const slot of slots) {
+      busySlot.value = 'default-slides'
+      const response = await fetch(defaultSlideImages[slot.slot])
+      if (!response.ok) throw new Error(`Không tải được ảnh mẫu ${slot.label}.`)
+      const file = new File([await response.blob()], `${slot.slot}.webp`, { type: 'image/webp' })
+      const updated = await replaceImage(slot.slot, file)
+      updateSavedImage(updated)
+      savedCount += 1
+    }
+    message.value = `Đã nén và lưu ${savedCount} ảnh slideshow vào database.`
+  } catch (reason) {
+    error.value = `${savedCount ? `Đã lưu ${savedCount} ảnh. ` : ''}Không lưu được ảnh mẫu: ${getError(reason)}`
   } finally {
     busySlot.value = ''
   }
 }
 
 onMounted(load)
+onUnmounted(() => {
+  Object.values(pendingPreviews.value).forEach((preview) => {
+    if (preview.startsWith('blob:')) URL.revokeObjectURL(preview)
+  })
+})
 </script>
 
 <template>
@@ -175,25 +264,43 @@ onMounted(load)
     </template>
 
     <section v-if="images.length" class="card">
-      <h2>Hình ảnh trang chủ</h2>
-      <p>Chọn ảnh mới để thay thế; ảnh sẽ được kiểm tra và lưu trên máy chủ.</p>
+      <h2>Ảnh fanpage</h2>
+      <p>
+        Chọn một hoặc nhiều ảnh rồi lưu thay đổi. Ảnh được nén, chuyển sang WebP và lưu trong database.
+        Ảnh mới sẽ hiển thị trên trang chủ sau khi lưu.
+      </p>
+      <button
+        v-if="defaultSlidesToImport.length"
+        class="role-button"
+        type="button"
+        :disabled="!!busySlot"
+        @click="saveDefaultSlides"
+      >{{ busySlot === 'default-slides' ? 'Đang lưu ảnh mẫu…' : `Lưu ${defaultSlidesToImport.length} ảnh slideshow hiện có vào database` }}</button>
+      <button
+        v-if="pendingCount"
+        class="role-button save-button"
+        type="button"
+        :disabled="!!busySlot"
+        @click="saveStagedImages"
+      >{{ busySlot && busySlot !== 'default-slides' ? 'Đang lưu ảnh…' : `Lưu thay đổi trang (${pendingCount} ảnh)` }}</button>
       <div class="image-grid">
         <article v-for="slot in images" :key="slot.slot" class="image-card">
           <strong>{{ slot.label }}</strong>
           <img
-            v-if="slot.updated_at && !failedPreviews.has(slot.slot)"
-            :key="slot.updated_at"
-            :src="resolveMediaUrl(slot.url)"
+            v-if="previewFor(slot) && !failedPreviews.has(slot.slot)"
+            :key="pendingPreviews[slot.slot] ?? slot.updated_at ?? slot.slot"
+            :src="previewFor(slot)"
             :alt="slot.label"
             @error="previewFailed(slot.slot)"
           />
-          <div v-else class="image-placeholder">{{ slot.updated_at ? 'Không tải được ảnh xem trước' : 'Chưa có ảnh' }}</div>
+          <div v-else class="image-placeholder">{{ failedPreviews.has(slot.slot) ? 'Không tải được ảnh xem trước' : 'Chưa có ảnh' }}</div>
+          <span v-if="pendingFiles[slot.slot]" class="pending-label">Ảnh mới — chưa lưu</span>
           <button
             class="role-button"
             type="button"
             :disabled="!!busySlot"
             @click="chooseImage(slot)"
-          >{{ busySlot === slot.slot ? 'Đang tải…' : 'Chọn ảnh thay thế' }}</button>
+          >{{ pendingFiles[slot.slot] ? 'Đổi ảnh đã chọn' : 'Chọn ảnh' }}</button>
         </article>
       </div>
       <input
@@ -202,7 +309,7 @@ onMounted(load)
         type="file"
         accept="image/jpeg,image/png,image/webp"
         :disabled="!!busySlot"
-        @change="uploadImage"
+        @change="stageImage"
       />
     </section>
   </main>
@@ -219,9 +326,11 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 0.55rem; border-bottom: 1px solid var(--border); text-align: left; }
 .role-button { display: inline-block; padding: 0.4rem 0.65rem; background: #fff; border: 1px solid var(--pink-deep); border-radius: 0.5rem; color: var(--pink-link); cursor: pointer; font: inherit; }
 .role-button:disabled { opacity: 0.6; cursor: wait; }
+.save-button { margin: 0.8rem 0; background: var(--pink-deep); color: #fff; }
 .file-input { display: none; }
 .image-card { display: flex; flex-direction: column; gap: 0.6rem; }
 .image-card img, .image-placeholder { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 0.6rem; background: #fff3f8; }
 .image-placeholder { display: grid; place-items: center; color: var(--text); }
+.pending-label { color: var(--pink-link); font-size: 0.9rem; font-weight: 700; }
 .success { color: #16743d; font-weight: 700; }
 </style>

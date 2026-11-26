@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { fetchPublicImageSlots, resolveMediaUrl } from '@/api/admin'
 import type { PublicImageSlot } from '@/api/admin'
 import BilingualTitle from '@/components/BilingualTitle.vue'
@@ -7,7 +7,24 @@ import ImageFrame from '@/components/ImageFrame.vue'
 
 const images = ref<Record<string, string>>({})
 const imageError = ref('')
-const heroImage = () => images.value['home-hero'] ?? ''
+const slides = [
+  { slot: 'home-hero', src: '/slideshow/IMG_6630.webp', alt: 'Hoạt động giao lưu tại gian hàng tiếng Nhật' },
+  { slot: 'home-slide-2', src: '/slideshow/IMG_6671.webp', alt: 'Học viên giao lưu trong trang phục yukata' },
+  { slot: 'home-slide-3', src: '/slideshow/IMG_6678.webp', alt: 'Học viên tìm hiểu các hoạt động tại gian hàng' },
+  { slot: 'home-slide-4', src: '/slideshow/IMG_6980.webp', alt: 'Học viên tham quan gian hàng tiếng Nhật' },
+  { slot: 'home-slide-5', src: '/slideshow/IMG_7180.webp', alt: 'Học viên giới thiệu Trung tâm Ngoại ngữ HCM-UTE' },
+  { slot: 'home-slide-6', src: '/slideshow/IMG_7198.webp', alt: 'Học viên tham gia sự kiện giao lưu văn hóa Nhật Bản' },
+]
+const displayedSlides = computed(() =>
+  slides.map((slide) => ({ ...slide, src: images.value[slide.slot] ?? slide.src })),
+)
+const currentSlide = ref(0)
+const isSlideshowPaused = ref(false)
+let slideshowTimer: ReturnType<typeof setInterval> | undefined
+
+function showSlide(index: number) {
+  currentSlide.value = (index + slides.length) % slides.length
+}
 
 const steps = [
   { ja: '文字', vi: 'Chữ cái', desc: 'Làm quen Hiragana và Katakana.' },
@@ -23,6 +40,10 @@ const activities = [
 ]
 
 onMounted(async () => {
+  slideshowTimer = setInterval(() => {
+    if (!isSlideshowPaused.value) showSlide(currentSlide.value + 1)
+  }, 5000)
+
   try {
     const slots: PublicImageSlot[] = await fetchPublicImageSlots()
     images.value = Object.fromEntries(
@@ -31,6 +52,10 @@ onMounted(async () => {
   } catch (error) {
     imageError.value = error instanceof Error ? error.message : 'Không tải được hình ảnh trang chủ.'
   }
+})
+
+onUnmounted(() => {
+  if (slideshowTimer) clearInterval(slideshowTimer)
 })
 </script>
 
@@ -47,7 +72,40 @@ onMounted(async () => {
         <RouterLink to="/practice" class="btn">Luyện tập</RouterLink>
       </div>
     </div>
-    <ImageFrame :src="heroImage()" ratio="4 / 3" alt="Học tiếng Nhật" label="Ảnh chính trang chủ" />
+    <div class="hero__slideshow" role="group" aria-label="Ảnh hoạt động">
+      <img
+        v-for="(slide, index) in displayedSlides"
+        :key="slide.slot"
+        class="hero__slide"
+        :class="{ 'hero__slide--active': index === currentSlide }"
+        :src="slide.src"
+        :alt="index === currentSlide ? slide.alt : ''"
+        :aria-hidden="index !== currentSlide"
+        :loading="index === 0 ? 'eager' : 'lazy'"
+      />
+      <div class="hero__controls">
+        <button type="button" aria-label="Ảnh trước" @click="showSlide(currentSlide - 1)">‹</button>
+        <div class="hero__dots" aria-label="Chọn ảnh">
+          <button
+            v-for="(slide, index) in displayedSlides"
+            :key="slide.slot"
+            type="button"
+            :aria-label="`Ảnh ${index + 1} trên ${slides.length}`"
+            :aria-pressed="index === currentSlide"
+            @click="showSlide(index)"
+          />
+        </div>
+        <button type="button" aria-label="Ảnh tiếp theo" @click="showSlide(currentSlide + 1)">›</button>
+        <button
+          type="button"
+          class="hero__pause"
+          :aria-label="isSlideshowPaused ? 'Phát slideshow' : 'Tạm dừng slideshow'"
+          @click="isSlideshowPaused = !isSlideshowPaused"
+        >
+          {{ isSlideshowPaused ? '▶' : 'Ⅱ' }}
+        </button>
+      </div>
+    </div>
   </section>
 
   <!-- 2. LỘ TRÌNH -->
@@ -86,6 +144,58 @@ onMounted(async () => {
   gap: 32px;
   align-items: center;
 }
+.hero__slideshow {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 3px solid #fff;
+  outline: 2px solid var(--pink-deep);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 6px 18px rgba(216, 27, 122, 0.2);
+}
+.hero__slide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 500ms ease;
+}
+.hero__slide--active { opacity: 1; }
+.hero__controls {
+  position: absolute;
+  inset: auto 12px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.hero__controls button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+  background: rgba(90, 31, 61, 0.72);
+  color: #fff;
+  cursor: pointer;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.hero__dots { display: flex; gap: 8px; }
+.hero__controls .hero__dots button {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 0;
+  background: rgba(255, 255, 255, 0.7);
+}
+.hero__controls .hero__dots button[aria-pressed="true"] { background: var(--pink-deep); }
+.hero__controls .hero__pause { font-size: 0.9rem; }
 .lead { font-size: 1.1rem; line-height: 1.6; margin: 0 0 20px; }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 
@@ -141,5 +251,9 @@ onMounted(async () => {
 
 @media (max-width: 720px) {
   .hero { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero__slide { transition: none; }
 }
 </style>

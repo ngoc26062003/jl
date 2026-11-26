@@ -3,8 +3,10 @@ from io import BytesIO
 from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-MAX_IMAGE_DIMENSION = 4096
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_IMAGE_DIMENSION = 8192
+MAX_IMAGE_PIXELS = 40_000_000
+MAX_OUTPUT_DIMENSION = 1920
 
 
 def normalize_uploaded_image(raw: bytes) -> bytes:
@@ -13,21 +15,29 @@ def normalize_uploaded_image(raw: bytes) -> bytes:
 
     try:
         with Image.open(BytesIO(raw)) as image:
-            if image.format not in {"JPEG", "PNG", "WEBP"}:
+            if image.format not in {"JPEG", "MPO", "PNG", "WEBP"}:
                 raise HTTPException(
                     status_code=415,
                     detail="Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP.",
                 )
-            if image.width > MAX_IMAGE_DIMENSION or image.height > MAX_IMAGE_DIMENSION:
+            if (
+                image.width > MAX_IMAGE_DIMENSION
+                or image.height > MAX_IMAGE_DIMENSION
+                or image.width * image.height > MAX_IMAGE_PIXELS
+            ):
                 raise HTTPException(
                     status_code=413,
-                    detail="Kích thước ảnh tối đa 4096 × 4096.",
+                    detail="Kích thước ảnh vượt quá giới hạn 8192 px hoặc 40 megapixel.",
                 )
             image = ImageOps.exif_transpose(image)
+            image.thumbnail(
+                (MAX_OUTPUT_DIMENSION, MAX_OUTPUT_DIMENSION),
+                Image.Resampling.LANCZOS,
+            )
             if image.mode not in {"RGB", "RGBA"}:
                 image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
             output = BytesIO()
-            image.save(output, format="WEBP", quality=85, method=5)
+            image.save(output, format="WEBP", quality=82, method=5)
             return output.getvalue()
     except (UnidentifiedImageError, OSError):
         raise HTTPException(

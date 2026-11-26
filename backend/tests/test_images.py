@@ -4,7 +4,7 @@ import pytest
 from fastapi import HTTPException
 from PIL import Image
 
-from app.services.images import normalize_uploaded_image
+from app.services.images import MAX_UPLOAD_BYTES, normalize_uploaded_image
 
 
 def test_normalize_uploaded_image_converts_supported_images_to_webp():
@@ -18,6 +18,17 @@ def test_normalize_uploaded_image_converts_supported_images_to_webp():
         assert image.size == (16, 12)
 
 
+def test_normalize_uploaded_image_resizes_large_photos():
+    source = BytesIO()
+    Image.new("RGB", (2560, 1280), "pink").save(source, format="JPEG")
+
+    normalized = normalize_uploaded_image(source.getvalue())
+
+    with Image.open(BytesIO(normalized)) as image:
+        assert image.format == "WEBP"
+        assert image.size == (1920, 960)
+
+
 def test_normalize_uploaded_image_rejects_non_image_data():
     with pytest.raises(HTTPException) as error:
         normalize_uploaded_image(b"not an image")
@@ -27,6 +38,6 @@ def test_normalize_uploaded_image_rejects_non_image_data():
 
 def test_normalize_uploaded_image_rejects_oversized_upload():
     with pytest.raises(HTTPException) as error:
-        normalize_uploaded_image(b"x" * (5 * 1024 * 1024 + 1))
+        normalize_uploaded_image(b"x" * (MAX_UPLOAD_BYTES + 1))
 
     assert error.value.status_code == 413

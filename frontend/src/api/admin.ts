@@ -74,7 +74,7 @@ export async function fetchPublicImageSlots(): Promise<PublicImageSlot[]> {
 export async function replaceImage(slot: string, file: File): Promise<ImageSlot> {
   const form = new FormData()
   form.append('file', file)
-  const { data } = await api.put<ImageSlot>(`/media/${slot}`, form)
+  const { data } = await api.put<ImageSlot>(`/media/${slot}`, form, { timeout: 60_000 })
   return data
 }
 

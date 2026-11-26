@@ -12,6 +12,11 @@ from app.services.images import MAX_UPLOAD_BYTES, normalize_uploaded_image
 router = APIRouter(prefix="/media", tags=["media"])
 SLOTS = {
     "home-hero": "Ảnh chính trang chủ",
+    "home-slide-2": "Ảnh slideshow trang chủ 2",
+    "home-slide-3": "Ảnh slideshow trang chủ 3",
+    "home-slide-4": "Ảnh slideshow trang chủ 4",
+    "home-slide-5": "Ảnh slideshow trang chủ 5",
+    "home-slide-6": "Ảnh slideshow trang chủ 6",
     "activity-hiragana": "Ảnh minh họa Hiragana",
     "activity-katakana": "Ảnh minh họa Katakana",
     "activity-grammar": "Ảnh minh họa bài học",
