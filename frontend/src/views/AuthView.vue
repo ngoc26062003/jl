@@ -40,6 +40,9 @@ const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? ''
 
 function errorText(error: unknown): string {
   if (axios.isAxiosError(error)) {
+    if (!error.response) {
+      return 'Không thể kết nối máy chủ. Hệ thống đang tạm gián đoạn hoặc chưa thể truy cập.'
+    }
     const detail = error.response?.data?.detail
     if (typeof detail === 'string') return detail
     if (Array.isArray(detail) && typeof detail[0]?.msg === 'string') return detail[0].msg

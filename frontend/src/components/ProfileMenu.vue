@@ -6,11 +6,9 @@ import {
   changePassword,
   fetchMyAvatar,
   fetchPracticeHistory,
-  fetchPracticeSummary,
   logoutAccount,
   updateMyAvatar,
   type PracticeHistory,
-  type PracticeSummary,
 } from '@/api/auth'
 import { authState } from '@/auth/session'
 
@@ -19,7 +17,6 @@ const root = ref<HTMLElement | null>(null)
 const avatarInput = ref<HTMLInputElement | null>(null)
 const open = ref(false)
 const history = ref<PracticeHistory | null>(null)
-const summary = ref<PracticeSummary | null>(null)
 const loading = ref(false)
 const busyAvatar = ref(false)
 const busyPassword = ref(false)
@@ -103,9 +100,7 @@ async function loadActivity() {
   loading.value = true
   error.value = ''
   try {
-    const [activity, totals] = await Promise.all([fetchPracticeHistory(), fetchPracticeSummary()])
-    history.value = activity
-    summary.value = totals
+    history.value = await fetchPracticeHistory()
   } catch (reason) {
     error.value = errorText(reason)
   } finally {
@@ -218,7 +213,6 @@ watch(
   () => authState.user?.id,
   () => {
     history.value = null
-    summary.value = null
     revokeAvatarUrl()
   },
 )
@@ -287,11 +281,11 @@ onBeforeUnmount(() => {
       <section class="profile-section">
         <h3>Luyện tập</h3>
         <p v-if="loading">Đang tải lịch sử…</p>
-        <template v-else-if="summary && history">
+        <template v-else-if="history">
           <div class="activity-stats">
-            <span><b>{{ summary.total_runs }}</b> lượt luyện</span>
-            <span><b>{{ summary.current_streak }}</b> ngày streak</span>
-            <span><b>{{ summary.total_stars }}</b> sao</span>
+            <span><b>{{ history.total_runs }}</b> lượt luyện</span>
+            <span><b>{{ history.current_streak }}</b> ngày streak</span>
+            <span><b>{{ history.total_stars }}</b> sao</span>
           </div>
           <div class="chart-heading">
             <strong>Diễn tiến điểm</strong>

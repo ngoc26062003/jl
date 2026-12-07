@@ -7,14 +7,6 @@ interface AuthResponse {
   user: AuthUser
 }
 
-export interface PracticeSummary {
-  total_runs: number
-  total_correct: number
-  current_streak: number
-  total_stars: number
-  last_practiced_on: string | null
-}
-
 export interface PracticeHistoryEntry {
   id: string
   mode: string
@@ -27,6 +19,11 @@ export interface PracticeHistoryEntry {
 export interface PracticeHistory {
   runs: PracticeHistoryEntry[]
   practice_days: string[]
+  total_runs: number
+  total_correct: number
+  current_streak: number
+  total_stars: number
+  last_practiced_on: string | null
 }
 
 export async function registerAccount(input: {
@@ -54,11 +51,6 @@ export async function loginWithGoogle(credential: string): Promise<AuthUser> {
 export function initializeSession(): AuthUser | null {
   if (!getAccessToken()) clearSession()
   return authState.user
-}
-
-export async function fetchPracticeSummary(): Promise<PracticeSummary> {
-  const { data } = await api.get<PracticeSummary>('/auth/summary')
-  return data
 }
 
 export async function fetchPracticeHistory(): Promise<PracticeHistory> {

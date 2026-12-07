@@ -28,74 +28,30 @@ Completed practice runs are graded and stored by the API. A learner earns 1 star
 
 The account avatar menu includes profile details, password change for password-based accounts, a recent practice history and score chart, a 35-day activity calendar, and logout. Google-only accounts continue to manage sign-in through Google.
 
-There is deliberately no built-in admin password. Set a strong `AUTH_SECRET_KEY` (at least 32 characters) as a Fly secret before deploying. `BOOTSTRAP_ADMIN_PASSWORD` (at least 12 characters) is optional for database migration, but required to create the reserved `admin` account; if configured later, deploy again to bootstrap the account. Do not use a short numeric password or commit secrets. Example PowerShell setup that keeps the initial admin password out of command history:
+There is deliberately no built-in admin password. Render generates `AUTH_SECRET_KEY` from `render.yaml`. `BOOTSTRAP_ADMIN_PASSWORD` (at least 12 characters) is optional for database migration, but required to create the reserved `admin` account; configure it as a secret in the Render dashboard. Keep `RESET_ADMIN_PASSWORD=false` after bootstrap unless an intentional reset is needed.
 
-```powershell
-$bytes = New-Object byte[] 48
-$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-$rng.GetBytes($bytes)
-$authSecret = [Convert]::ToBase64String($bytes)
-flyctl secrets set "AUTH_SECRET_KEY=$authSecret" --app jl-japanese-learning
-[Array]::Clear($bytes, 0, $bytes.Length)
-$authSecret = $null
-$rng.Dispose()
+For Google Sign-In, create a Google OAuth **Web application** client. Add the production frontend origin (`https://jl-flax.vercel.app`) and local development origin (`http://localhost:5173`) to its authorized JavaScript origins. Set `GOOGLE_CLIENT_ID` in Render and `VITE_GOOGLE_CLIENT_ID` in Vercel, then redeploy both. Until configured, Google Sign-In is explicitly disabled.
 
-$securePassword = Read-Host "Strong initial admin password (12+ characters)" -AsSecureString
-$pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
-try {
-    $bootstrapPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
-    if ($bootstrapPassword.Length -lt 12) { throw "Password must contain at least 12 characters." }
-    flyctl secrets set "BOOTSTRAP_ADMIN_PASSWORD=$bootstrapPassword" --app jl-japanese-learning
-} finally {
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
-    $bootstrapPassword = $null
-    $securePassword.Dispose()
-}
-```
+## Deploy backend to Render
 
-For Google Sign-In, create a Google OAuth **Web application** client. Add the production frontend origin (for example `https://jl-flax.vercel.app`) and local development origin (`http://localhost:5173`) to its authorized JavaScript origins. Set the same client ID as Fly secret `GOOGLE_CLIENT_ID` and Vercel Production environment variable `VITE_GOOGLE_CLIENT_ID`, then redeploy both. Until configured, Google Sign-In is explicitly disabled.
+The root `Dockerfile` packages FastAPI and runs on Render's `PORT` environment variable. Import this repository with the Blueprint in `render.yaml`.
 
-## Deploy backend to Fly.io
+Set `DATABASE_URL` to the Supabase PostgreSQL connection string. Set `GOOGLE_CLIENT_ID` only if Google Sign-In is enabled. Set `BOOTSTRAP_ADMIN_PASSWORD` to a strong password for the reserved admin account, then keep `RESET_ADMIN_PASSWORD=false` after bootstrap.
 
-Install `flyctl`, then set the `app` name and `primary_region` in `fly.toml` as needed. The Fly app `jl-japanese-learning` has already been created. Use the PostgreSQL connection string from your Supabase project's Connect dialog; do not use the local URL in `backend/.env`.
-
-```bash
-fly auth login
-```
-
-In PowerShell, enter the Supabase connection string at the masked prompt below. It is sent directly to Fly as a secret and is not written to the command history:
-
-```powershell
-$secureUrl = Read-Host "Supabase PostgreSQL URL" -AsSecureString
-$pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureUrl)
-try {
-	$databaseUrl = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
-	flyctl secrets set "DATABASE_URL=$databaseUrl" --app jl-japanese-learning
-} finally {
-	[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
-	$databaseUrl = $null
-	$secureUrl.Dispose()
-}
-```
-
-The root `Dockerfile` packages FastAPI and its seed data. Fly runs database migrations and idempotently seeds kana, N5 vocabulary, and N5 grammar as a release command before deploying, then exposes `/health` for its service check. Once the Vercel frontend is deployed, set its exact origin (no trailing slash) as a Fly secret, then deploy:
-
-```powershell
-flyctl secrets set CORS_ORIGINS=https://your-project.vercel.app --app jl-japanese-learning
-flyctl deploy --app jl-japanese-learning
-```
-
-Keep production database credentials in Fly secrets, not `.env` or `fly.toml`.
+Render runs `python -m app.release` as a pre-deploy command to migrate and seed the database, then exposes `/health`.
 
 ## Deploy frontend to Vercel
 
-Import the repository into Vercel with `frontend` as the Root Directory. Vercel uses `npm run build` and `dist`; `frontend/vercel.json` enables client-side Vue Router routes. Set this environment variable for Production (and Preview if needed), replacing the hostname with your Fly app's public hostname:
+Import the repository into Vercel with `frontend` as the Root Directory. Vercel uses `npm run build` and `dist`; `frontend/vercel.json` enables client-side Vue Router routes.
+
+Set the production environment variable to the Render backend URL:
 
 ```text
-VITE_API_BASE_URL=https://jl-japanese-learning.fly.dev/api/v1
+VITE_API_BASE_URL=https://your-render-service.onrender.com/api/v1
+VITE_GOOGLE_CLIENT_ID=your-google-ocean-client-id
 ```
 
-`frontend/.env.production` contains the public Fly API URL used by Vercel builds. For local frontend development, copy the value from `frontend/.env.example` into the ignored `frontend/.env`. The API URL is public and embedded in the built client.
+Keep production credentials in provider dashboards or secrets, never in committed `.env` files. See `DEPLOYMENT.md` for the complete checklist.
 
 ## Tiến độ
 - [x] Bước 1: logic chấm bài + test

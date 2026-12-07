@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: nagoyaka-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    preDeployCommand: python -m app.release
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://jl-flax.vercel.app
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: RESET_ADMIN_PASSWORD
+        value: false
